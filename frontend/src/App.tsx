@@ -25,6 +25,7 @@ export default function App() {
     paymentMethodColors,
     users,
     currentUser,
+    authLoading,
     businessProfile,
     monthlyGoal,
     editing,
@@ -49,6 +50,16 @@ export default function App() {
     deletePaymentMethod,
     restoreBackup,
   } = app;
+
+  if (authLoading) {
+    return (
+      <main className="login-screen">
+        <div className="login-card">
+          <p>Comprobando tu sesión...</p>
+        </div>
+      </main>
+    );
+  }
 
   if (!currentUser) return <LoginScreen onLogin={login} />;
 
