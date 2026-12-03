@@ -1,0 +1,13 @@
+{
+  "name": "mistage-beauty",
+  "private": true,
+  "version": "1.0.0",
+  "packageManager": "pnpm@10.34.3",
+  "scripts": {
+    "dev": "pnpm --filter @mistage/frontend dev",
+    "build": "pnpm --filter @mistage/frontend build",
+    "preview": "pnpm --filter @mistage/frontend preview",
+    "typecheck": "pnpm --filter @mistage/frontend typecheck",
+    "format": "pnpm --filter @mistage/frontend format"
+  }
+}
