@@ -15,6 +15,25 @@ import { authRepository } from "../../infrastructure/auth/SupabaseAuthRepository
 import type { AuthSession } from "../../domain/repositories/AuthRepository";
 import type { PaymentMethod } from "../../domain/entities/PaymentMethod";
 import { paymentMethodRepository } from "../../infrastructure/payments/SupabasePaymentMethodRepository";
+import type { Income } from "../../domain/entities/Income";
+import { incomeRepository } from "../../infrastructure/incomes/SupabaseIncomeRepository";
+
+function mapIncomeToTransaction(
+  income: Income,
+  methods: PaymentMethod[],
+): Transaction {
+  const paymentMethod = methods.find(
+    (method) => method.id === income.paymentMethodId,
+  );
+
+  return {
+    id: income.id,
+    date: income.date,
+    amount: income.amount,
+    method: paymentMethod?.name ?? "Método no disponible",
+    note: income.note ?? "",
+  };
+}
 
 export function useMistageApp() {
   const [page, setPage] = useState<Page>("dashboard");
@@ -130,6 +149,45 @@ export function useMistageApp() {
     };
   }, [currentUser?.id]);
 
+  useEffect(() => {
+    if (!currentUser) {
+      setTransactions([]);
+      return;
+    }
+
+    let mounted = true;
+
+    const loadIncomes = async () => {
+      try {
+        const incomes = await incomeRepository.findAll();
+
+        if (!mounted) return;
+
+        setTransactions(
+          incomes.map((income) =>
+            mapIncomeToTransaction(income, paymentMethodRecords),
+          ),
+        );
+      } catch (error) {
+        console.error("Error al cargar los ingresos:", error);
+
+        if (mounted) {
+          notify(
+            error instanceof Error
+              ? error.message
+              : "No fue posible cargar los ingresos.",
+          );
+        }
+      }
+    };
+
+    void loadIncomes();
+
+    return () => {
+      mounted = false;
+    };
+  }, [currentUser?.id, paymentMethodRecords]);
+
   const saveTransactions = (next: Transaction[]) => setTransactions(next);
   const saveSelectedMonth = (month: string) => setSelectedMonth(month);
   const saveUsers = (next: AppUser[]) => {
@@ -185,9 +243,9 @@ export function useMistageApp() {
     if (isOwner()) setMonthlyGoal(goal);
   };
 
-  const saveTransaction = (
-    input: Omit<Transaction, "id"> & { id?: number },
-  ) => {
+  const saveTransaction = async (
+    input: Omit<Transaction, "id"> & { id?: string },
+  ): Promise<void> => {
     if (
       !input.date ||
       !Number.isFinite(input.amount) ||
@@ -197,37 +255,89 @@ export function useMistageApp() {
       notify("Completa la fecha, un monto válido y el método de pago.");
       return;
     }
+
     if (input.id && !isOwner()) {
       notify("No tienes permiso para editar ingresos.");
       return;
     }
-    if (input.id) {
-      saveTransactions(
-        transactions.map((transaction) =>
-          transaction.id === input.id
-            ? { ...input, id: input.id! }
-            : transaction,
-        ),
-      );
-      notify("Ingreso actualizado");
-    } else {
-      saveTransactions([...transactions, { ...input, id: Date.now() }]);
-      notify("Ingreso registrado");
+
+    const paymentMethod = paymentMethodRecords.find(
+      (method) => method.name === input.method,
+    );
+
+    if (!paymentMethod) {
+      notify("El método de pago seleccionado no está disponible.");
+      return;
     }
-    saveSelectedMonth(input.date.slice(0, 7));
-    setEditing(undefined);
+
+    try {
+      const incomeInput = {
+        date: input.date,
+        amount: input.amount,
+        paymentMethodId: paymentMethod.id,
+        note: input.note,
+      };
+
+      const savedIncome = input.id
+        ? await incomeRepository.update(input.id, incomeInput)
+        : await incomeRepository.create(incomeInput);
+
+      const savedTransaction = mapIncomeToTransaction(
+        savedIncome,
+        paymentMethodRecords,
+      );
+
+      setTransactions((current) =>
+        input.id
+          ? current.map((transaction) =>
+              transaction.id === savedTransaction.id
+                ? savedTransaction
+                : transaction,
+            )
+          : [...current, savedTransaction],
+      );
+
+      saveSelectedMonth(input.date.slice(0, 7));
+      setEditing(undefined);
+
+      notify(input.id ? "Ingreso actualizado" : "Ingreso registrado");
+    } catch (error) {
+      console.error("Error al guardar el ingreso:", error);
+
+      notify(
+        error instanceof Error
+          ? error.message
+          : "No fue posible guardar el ingreso.",
+      );
+    }
   };
-  const deleteTransaction = () => {
+
+  const deleteTransaction = async (): Promise<void> => {
     if (!isOwner()) {
       notify("Solo la propietaria puede eliminar ingresos.");
       return;
     }
+
     if (!deleting) return;
-    saveTransactions(
-      transactions.filter((transaction) => transaction.id !== deleting.id),
-    );
-    setDeleting(null);
-    notify("Movimiento eliminado");
+
+    try {
+      await incomeRepository.delete(deleting.id);
+
+      setTransactions((current) =>
+        current.filter((transaction) => transaction.id !== deleting.id),
+      );
+
+      setDeleting(null);
+      notify("Movimiento eliminado");
+    } catch (error) {
+      console.error("Error al eliminar el ingreso:", error);
+
+      notify(
+        error instanceof Error
+          ? error.message
+          : "No fue posible eliminar el ingreso.",
+      );
+    }
   };
 
   const login = async (

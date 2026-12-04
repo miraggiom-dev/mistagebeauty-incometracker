@@ -2,7 +2,7 @@ import { createContext } from "react";
 import { getWorkWeekStart } from "../../domain/rules/workWeek";
 export type PaymentMethod = string;
 export type Transaction = {
-  id: number;
+  id: string;
   date: string;
   amount: number;
   method: PaymentMethod;
@@ -33,16 +33,56 @@ export const initialProfile: BusinessProfile = {
   description: "",
 };
 export const methodColors: Record<string, string> = {};
-export const customColors = ["#CE9191", "#A48B87", "#D9B5AE", "#C6B6AF", "#B9989B", "#C9A77D"];
-export const colorForMethod = (method: string) => methodColors[method] || customColors[[...method].reduce((sum, character) => sum + character.charCodeAt(0), 0) % customColors.length];
-export const PaymentMethodsContext = createContext<{ methods: string[]; setMethods: (methods: string[]) => void; activeMethods: string[]; setActiveMethods: (methods: string[]) => void; colors: Record<string, string>; setColors: (colors: Record<string, string>) => void }>({ methods: initialMethods, setMethods: () => undefined, activeMethods: initialMethods, setActiveMethods: () => undefined, colors: methodColors, setColors: () => undefined });
+export const customColors = [
+  "#CE9191",
+  "#A48B87",
+  "#D9B5AE",
+  "#C6B6AF",
+  "#B9989B",
+  "#C9A77D",
+];
+export const colorForMethod = (method: string) =>
+  methodColors[method] ||
+  customColors[
+    [...method].reduce((sum, character) => sum + character.charCodeAt(0), 0) %
+      customColors.length
+  ];
+export const PaymentMethodsContext = createContext<{
+  methods: string[];
+  setMethods: (methods: string[]) => void;
+  activeMethods: string[];
+  setActiveMethods: (methods: string[]) => void;
+  colors: Record<string, string>;
+  setColors: (colors: Record<string, string>) => void;
+}>({
+  methods: initialMethods,
+  setMethods: () => undefined,
+  activeMethods: initialMethods,
+  setActiveMethods: () => undefined,
+  colors: methodColors,
+  setColors: () => undefined,
+});
 
-export const money = (value: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
-export const shortDate = (date: string) => new Intl.DateTimeFormat("es-ES", { day: "2-digit", month: "short" }).format(new Date(`${date}T12:00:00`));
-export const longDate = (date: string) => new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "long", year: "numeric" }).format(new Date(`${date}T12:00:00`));
+export const money = (value: number) =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
+    value,
+  );
+export const shortDate = (date: string) =>
+  new Intl.DateTimeFormat("es-ES", { day: "2-digit", month: "short" }).format(
+    new Date(`${date}T12:00:00`),
+  );
+export const longDate = (date: string) =>
+  new Intl.DateTimeFormat("es-ES", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(new Date(`${date}T12:00:00`));
 export const monthLabel = (value: string) => {
   const [year, month] = value.split("-").map(Number);
-  const label = new Intl.DateTimeFormat("es-ES", { month: "long", year: "numeric" }).format(new Date(year, month - 1, 1));
+  const label = new Intl.DateTimeFormat("es-ES", {
+    month: "long",
+    year: "numeric",
+  }).format(new Date(year, month - 1, 1));
   return label.charAt(0).toUpperCase() + label.slice(1);
 };
 export const localDateKey = () => {
@@ -68,4 +108,3 @@ export type BackupData = {
   monthlyGoal?: number;
   selectedMonth?: string;
 };
-
