@@ -13,6 +13,8 @@ import {
 import type { Page } from "../../types/navigation";
 import { authRepository } from "../../infrastructure/auth/SupabaseAuthRepository";
 import type { AuthSession } from "../../domain/repositories/AuthRepository";
+import type { PaymentMethod } from "../../domain/entities/PaymentMethod";
+import { paymentMethodRepository } from "../../infrastructure/payments/SupabasePaymentMethodRepository";
 
 export function useMistageApp() {
   const [page, setPage] = useState<Page>("dashboard");
@@ -23,6 +25,9 @@ export function useMistageApp() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [paymentMethods, setPaymentMethods] =
     useState<string[]>(initialMethods);
+  const [paymentMethodRecords, setPaymentMethodRecords] = useState<
+    PaymentMethod[]
+  >([]);
   const [activePaymentMethods, setActivePaymentMethods] =
     useState<string[]>(initialMethods);
   const [paymentMethodColors, setPaymentMethodColors] =
@@ -76,6 +81,55 @@ export function useMistageApp() {
     window.setTimeout(() => setToast(""), 2200);
   };
 
+  useEffect(() => {
+    if (!currentUser) {
+      setPaymentMethodRecords([]);
+      setPaymentMethods([]);
+      setActivePaymentMethods([]);
+      setPaymentMethodColors({});
+      return;
+    }
+
+    let mounted = true;
+
+    const loadPaymentMethods = async () => {
+      try {
+        const methods = await paymentMethodRepository.findAll();
+
+        if (!mounted) return;
+
+        setPaymentMethodRecords(methods);
+        setPaymentMethods(methods.map((method) => method.name));
+        setActivePaymentMethods(
+          methods
+            .filter((method) => method.active)
+            .map((method) => method.name),
+        );
+        setPaymentMethodColors(
+          Object.fromEntries(
+            methods.map((method) => [method.name, method.color]),
+          ),
+        );
+      } catch (error) {
+        console.error("Error al cargar los métodos de pago:", error);
+
+        if (mounted) {
+          notify(
+            error instanceof Error
+              ? error.message
+              : "No fue posible cargar los métodos de pago.",
+          );
+        }
+      }
+    };
+
+    void loadPaymentMethods();
+
+    return () => {
+      mounted = false;
+    };
+  }, [currentUser?.id]);
+
   const saveTransactions = (next: Transaction[]) => setTransactions(next);
   const saveSelectedMonth = (month: string) => setSelectedMonth(month);
   const saveUsers = (next: AppUser[]) => {
@@ -84,8 +138,42 @@ export function useMistageApp() {
   const savePaymentMethods = (next: string[]) => {
     if (isOwner()) setPaymentMethods(next);
   };
-  const saveActivePaymentMethods = (next: string[]) => {
-    if (isOwner()) setActivePaymentMethods(next);
+  const saveActivePaymentMethods = async (next: string[]) => {
+    if (!isOwner()) {
+      notify("No tienes permiso para administrar métodos de pago.");
+      return;
+    }
+
+    try {
+      const methodsToUpdate = paymentMethodRecords.filter((method) => {
+        const shouldBeActive = next.includes(method.name);
+        return method.active !== shouldBeActive;
+      });
+
+      await Promise.all(
+        methodsToUpdate.map((method) =>
+          paymentMethodRepository.setActive(
+            method.id,
+            next.includes(method.name),
+          ),
+        ),
+      );
+
+      setPaymentMethodRecords((current) =>
+        current.map((method) => ({
+          ...method,
+          active: next.includes(method.name),
+        })),
+      );
+
+      setActivePaymentMethods(next);
+    } catch (error) {
+      notify(
+        error instanceof Error
+          ? error.message
+          : "No fue posible actualizar los métodos de pago.",
+      );
+    }
   };
   const savePaymentColors = (next: Record<string, string>) => {
     if (isOwner()) setPaymentMethodColors(next);
@@ -177,64 +265,139 @@ export function useMistageApp() {
   const deleteUser = (_id: string) => undefined;
   const toggleUser = (_id: string) => undefined;
 
-  const savePaymentMethod = (
+  const savePaymentMethod = async (
     original: string | null,
     name: string,
     color: string,
-  ) => {
-    if (!isOwner())
+  ): Promise<string | null> => {
+    if (!isOwner()) {
       return "No tienes permiso para administrar métodos de pago.";
+    }
+
     const normalized = name.trim();
-    if (!normalized) return "Escribe un nombre para el método de pago.";
+
+    if (!normalized) {
+      return "Escribe un nombre para el método de pago.";
+    }
+
     if (
       paymentMethods.some(
         (method) =>
           method !== original &&
           method.toLowerCase() === normalized.toLowerCase(),
       )
-    )
+    ) {
       return "Ya existe un método con este nombre.";
-    const nextMethods = original
-      ? paymentMethods.map((method) =>
-          method === original ? normalized : method,
-        )
-      : [...paymentMethods, normalized];
-    const nextActive = original
-      ? activePaymentMethods.map((method) =>
-          method === original ? normalized : method,
-        )
-      : [...activePaymentMethods, normalized];
-    const nextColors = { ...paymentMethodColors };
-    if (original && original !== normalized) delete nextColors[original];
-    nextColors[normalized] = color;
-    savePaymentMethods(nextMethods);
-    saveActivePaymentMethods([...new Set(nextActive)]);
-    savePaymentColors(nextColors);
-    if (original && original !== normalized)
-      saveTransactions(
-        transactions.map((transaction) =>
-          transaction.method === original
-            ? { ...transaction, method: normalized }
-            : transaction,
-        ),
+    }
+
+    try {
+      let savedMethod: PaymentMethod;
+
+      if (original) {
+        const existingMethod = paymentMethodRecords.find(
+          (method) => method.name === original,
+        );
+
+        if (!existingMethod) {
+          return "No se encontró el método de pago que deseas editar.";
+        }
+
+        savedMethod = await paymentMethodRepository.update(existingMethod.id, {
+          name: normalized,
+          color,
+        });
+      } else {
+        savedMethod = await paymentMethodRepository.create({
+          name: normalized,
+          color,
+        });
+      }
+
+      const nextMethods = original
+        ? paymentMethods.map((method) =>
+            method === original ? savedMethod.name : method,
+          )
+        : [...paymentMethods, savedMethod.name];
+
+      const nextActive = original
+        ? activePaymentMethods.map((method) =>
+            method === original ? savedMethod.name : method,
+          )
+        : [...activePaymentMethods, savedMethod.name];
+
+      const nextColors = { ...paymentMethodColors };
+
+      if (original && original !== savedMethod.name) {
+        delete nextColors[original];
+      }
+
+      nextColors[savedMethod.name] = savedMethod.color;
+
+      setPaymentMethodRecords((current) =>
+        original
+          ? current.map((method) =>
+              method.id === savedMethod.id ? savedMethod : method,
+            )
+          : [...current, savedMethod],
       );
-    return null;
+
+      savePaymentMethods(nextMethods);
+      setActivePaymentMethods([...new Set(nextActive)]);
+      savePaymentColors(nextColors);
+
+      return null;
+    } catch (error) {
+      return error instanceof Error
+        ? error.message
+        : "No fue posible guardar el método de pago.";
+    }
   };
-  const deletePaymentMethod = (method: string) => {
-    if (!isOwner())
+  const deletePaymentMethod = async (
+    method: string,
+  ): Promise<string | null> => {
+    if (!isOwner()) {
       return "No tienes permiso para administrar métodos de pago.";
-    if (transactions.some((transaction) => transaction.method === method))
+    }
+
+    if (transactions.some((transaction) => transaction.method === method)) {
       return "No se puede eliminar porque existen movimientos con este método.";
-    if (paymentMethods.length === 1)
+    }
+
+    if (paymentMethods.length === 1) {
       return "Debe quedar al menos un método de pago.";
-    savePaymentMethods(paymentMethods.filter((item) => item !== method));
-    saveActivePaymentMethods(
-      activePaymentMethods.filter((item) => item !== method),
+    }
+
+    const existingMethod = paymentMethodRecords.find(
+      (item) => item.name === method,
     );
-    const nextColors = { ...paymentMethodColors };
-    delete nextColors[method];
-    savePaymentColors(nextColors);
-    return null;
+
+    if (!existingMethod) {
+      return "No se encontró el método de pago que deseas eliminar.";
+    }
+
+    try {
+      await paymentMethodRepository.delete(existingMethod.id);
+
+      setPaymentMethodRecords((current) =>
+        current.filter((item) => item.id !== existingMethod.id),
+      );
+
+      savePaymentMethods(paymentMethods.filter((item) => item !== method));
+
+      setActivePaymentMethods(
+        activePaymentMethods.filter((item) => item !== method),
+      );
+
+      const nextColors = { ...paymentMethodColors };
+      delete nextColors[method];
+      savePaymentColors(nextColors);
+
+      return null;
+    } catch (error) {
+      return error instanceof Error
+        ? error.message
+        : "No fue posible eliminar el método de pago.";
+    }
   };
 
   const restoreBackup = (backup: {
@@ -270,6 +433,7 @@ export function useMistageApp() {
     setSidebarCollapsed,
     transactions,
     paymentMethods,
+    paymentMethodRecords,
     activePaymentMethods,
     paymentMethodColors,
     users,
