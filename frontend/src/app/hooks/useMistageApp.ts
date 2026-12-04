@@ -17,6 +17,7 @@ import type { PaymentMethod } from "../../domain/entities/PaymentMethod";
 import { paymentMethodRepository } from "../../infrastructure/payments/SupabasePaymentMethodRepository";
 import type { Income } from "../../domain/entities/Income";
 import { incomeRepository } from "../../infrastructure/incomes/SupabaseIncomeRepository";
+import { businessSettingsRepository } from "../../infrastructure/settings/SupabaseBusinessSettingsRepository";
 
 function mapIncomeToTransaction(
   income: Income,
@@ -151,6 +152,52 @@ export function useMistageApp() {
 
   useEffect(() => {
     if (!currentUser) {
+      setBusinessProfile(initialProfile);
+      setMonthlyGoal(0);
+      return;
+    }
+
+    let mounted = true;
+
+    const loadBusinessSettings = async () => {
+      try {
+        const settings = await businessSettingsRepository.find();
+
+        if (!mounted) return;
+
+        if (settings) {
+          setBusinessProfile({
+            businessName: settings.businessName,
+            ownerName: settings.ownerName,
+            description: settings.description,
+          });
+          setMonthlyGoal(settings.monthlyGoal);
+        } else {
+          setBusinessProfile(initialProfile);
+          setMonthlyGoal(0);
+        }
+      } catch (error) {
+        console.error("Error al cargar la configuración del negocio:", error);
+
+        if (mounted) {
+          notify(
+            error instanceof Error
+              ? error.message
+              : "No fue posible cargar la configuración del negocio.",
+          );
+        }
+      }
+    };
+
+    void loadBusinessSettings();
+
+    return () => {
+      mounted = false;
+    };
+  }, [currentUser?.id]);
+
+  useEffect(() => {
+    if (!currentUser) {
       setTransactions([]);
       return;
     }
@@ -236,11 +283,77 @@ export function useMistageApp() {
   const savePaymentColors = (next: Record<string, string>) => {
     if (isOwner()) setPaymentMethodColors(next);
   };
-  const saveBusinessProfile = (profile: BusinessProfile) => {
-    if (isOwner()) setBusinessProfile(profile);
+
+  const saveBusinessProfile = async (
+    profile: BusinessProfile,
+  ): Promise<void> => {
+    if (!isOwner()) {
+      notify("Solo la propietaria puede modificar el perfil del negocio.");
+      return;
+    }
+
+    try {
+      const savedSettings = await businessSettingsRepository.save({
+        ...profile,
+        monthlyGoal,
+      });
+
+      setBusinessProfile({
+        businessName: savedSettings.businessName,
+        ownerName: savedSettings.ownerName,
+        description: savedSettings.description,
+      });
+
+      setMonthlyGoal(savedSettings.monthlyGoal);
+      notify("Perfil del negocio guardado");
+    } catch (error) {
+      console.error("Error al guardar el perfil del negocio:", error);
+
+      notify(
+        error instanceof Error
+          ? error.message
+          : "No fue posible guardar el perfil del negocio.",
+      );
+
+      throw error;
+    }
   };
-  const saveMonthlyGoal = (goal: number) => {
-    if (isOwner()) setMonthlyGoal(goal);
+
+  const saveMonthlyGoal = async (goal: number): Promise<void> => {
+    if (!isOwner()) {
+      notify("Solo la propietaria puede modificar el objetivo mensual.");
+      return;
+    }
+
+    if (!Number.isFinite(goal) || goal < 0) {
+      notify("Introduce un objetivo mensual válido.");
+      return;
+    }
+
+    try {
+      const savedSettings = await businessSettingsRepository.save({
+        ...businessProfile,
+        monthlyGoal: goal,
+      });
+
+      setBusinessProfile({
+        businessName: savedSettings.businessName,
+        ownerName: savedSettings.ownerName,
+        description: savedSettings.description,
+      });
+
+      setMonthlyGoal(savedSettings.monthlyGoal);
+      notify("Objetivo mensual actualizado");
+    } catch (error) {
+      console.error("Error al guardar el objetivo mensual:", error);
+
+      notify(
+        error instanceof Error
+          ? error.message
+          : "No fue posible actualizar el objetivo mensual.",
+      );
+      throw error;
+    }
   };
 
   const saveTransaction = async (

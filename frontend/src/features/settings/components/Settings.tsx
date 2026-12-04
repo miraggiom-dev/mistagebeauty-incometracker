@@ -1,4 +1,4 @@
-import { useContext, useRef, useState, type FormEvent } from "react";
+import { useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import { Icon } from "../../../components/ui/Icon";
 import { Card } from "../../../components/ui/Card";
 import { PageHeader } from "../../../components/layout";
@@ -261,8 +261,8 @@ export function Settings({
   profile: BusinessProfile;
   goal: number;
   selectedMonth: string;
-  onSaveProfile: (profile: BusinessProfile) => void;
-  onSaveGoal: (goal: number) => void;
+  onSaveProfile: (profile: BusinessProfile) => Promise<void>;
+  onSaveGoal: (goal: number) => Promise<void>;
   onCreateUser: (user: Omit<AppUser, "id" | "active">) => string | null;
   onUpdateUser: (
     id: string,
@@ -283,6 +283,18 @@ export function Settings({
   );
   const [goalInput, setGoalInput] = useState(String(goal));
   const [profileInput, setProfileInput] = useState(profile);
+
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [savingGoal, setSavingGoal] = useState(false);
+
+  useEffect(() => {
+    setProfileInput(profile);
+  }, [profile]);
+
+  useEffect(() => {
+    setGoalInput(String(goal));
+  }, [goal]);
+
   const [saved, setSaved] = useState("");
   const [methodModalOpen, setMethodModalOpen] = useState(false);
   const [editingMethod, setEditingMethod] = useState<string | null>(null);
@@ -421,12 +433,26 @@ export function Settings({
               </div>
               <button
                 className="secondary-btn"
-                onClick={() => {
-                  onSaveProfile(profileInput);
-                  notify("Perfil guardado");
+                disabled={savingProfile}
+                onClick={async () => {
+                  if (!profileInput.businessName.trim()) {
+                    notify("El nombre del negocio es obligatorio.");
+                    return;
+                  }
+
+                  setSavingProfile(true);
+
+                  try {
+                    await onSaveProfile(profileInput);
+                    notify("Perfil guardado correctamente");
+                  } catch {
+                    // El hook ya comunica el error.
+                  } finally {
+                    setSavingProfile(false);
+                  }
                 }}
               >
-                Guardar cambios
+                {savingProfile ? "Guardando..." : "Guardar cambios"}
               </button>
             </div>
           </Card>
@@ -592,15 +618,28 @@ export function Settings({
                   onChange={(e) => setGoalInput(e.target.value)}
                 />
                 <button
-                  onClick={() => {
+                  disabled={savingGoal}
+                  onClick={async () => {
                     const value = Number(goalInput);
-                    if (value > 0) {
-                      onSaveGoal(value);
-                      notify("Objetivo actualizado");
+
+                    if (!Number.isFinite(value) || value <= 0) {
+                      notify("Introduce un objetivo mensual mayor que cero.");
+                      return;
+                    }
+
+                    setSavingGoal(true);
+
+                    try {
+                      await onSaveGoal(value);
+                      notify("Objetivo mensual actualizado");
+                    } catch {
+                      // El hook ya comunica el error.
+                    } finally {
+                      setSavingGoal(false);
                     }
                   }}
                 >
-                  Actualizar
+                  {savingGoal ? "Guardando..." : "Actualizar"}
                 </button>
               </div>
             </div>
