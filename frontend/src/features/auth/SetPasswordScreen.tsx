@@ -18,8 +18,8 @@ export function SetPasswordScreen({
     event.preventDefault();
     setError("");
 
-    if (password.length < 8) {
-      setError("La contraseña debe tener al menos 8 caracteres.");
+    if (password.length < 12) {
+      setError("La contraseña debe tener al menos 12 caracteres.");
       return;
     }
 
@@ -27,17 +27,36 @@ export function SetPasswordScreen({
       setError("Las contraseñas no coinciden.");
       return;
     }
-
-    setSaving(true);
-    const result = await onSave(password);
-    setSaving(false);
-
-    if (result) {
-      setError(result);
+    if (
+      !/[a-z]/.test(password) ||
+      !/[A-Z]/.test(password) ||
+      !/[0-9]/.test(password) ||
+      !/[^a-zA-Z0-9]/.test(password)
+    ) {
+      setError(
+        "La contraseña debe incluir mayúsculas, minúsculas, números y símbolos.",
+      );
       return;
     }
 
-    setSaved(true);
+    setSaving(true);
+
+    try {
+      const result = await onSave(password);
+
+      if (result) {
+        setError(result);
+        return;
+      }
+
+      setSaved(true);
+    } catch {
+      setError(
+        "No fue posible actualizar tu contraseña. Inténtalo nuevamente.",
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -83,7 +102,7 @@ export function SetPasswordScreen({
                   autoComplete="new-password"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
-                  placeholder="Mínimo 8 caracteres"
+                  placeholder="Mínimo 12 caracteres, incluyendo mayúsculas, minúsculas, números y símbolos"
                 />
                 <button
                   type="button"
