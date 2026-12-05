@@ -9,5 +9,8 @@
     "preview": "pnpm --filter @mistage/frontend preview",
     "typecheck": "pnpm --filter @mistage/frontend typecheck",
     "format": "pnpm --filter @mistage/frontend format"
+  },
+  "devDependencies": {
+    "supabase": "^3.5.0"
   }
 }

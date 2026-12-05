@@ -8,13 +8,17 @@ type LoginErrors = {
 
 export function LoginScreen({
   onLogin,
+  onRequestPasswordReset,
 }: {
   onLogin: (email: string, password: string) => Promise<string | null>;
+  onRequestPasswordReset: (email: string) => Promise<string | null>;
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<LoginErrors>({});
+  const [resetMessage, setResetMessage] = useState("");
+  const [resetLoading, setResetLoading] = useState(false);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -49,6 +53,37 @@ export function LoginScreen({
   const updatePassword = (value: string) => {
     setPassword(value);
     setErrors((current) => ({ ...current, password: undefined }));
+  };
+
+  const requestReset = async () => {
+    const normalizedEmail = email.trim();
+
+    if (!normalizedEmail) {
+      setErrors({ email: "Ingresa tu correo electrónico primero." });
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setErrors({ email: "Ingresa un correo electrónico válido." });
+      return;
+    }
+
+    setResetMessage("");
+    setErrors({});
+    setResetLoading(true);
+
+    const result = await onRequestPasswordReset(normalizedEmail);
+
+    setResetLoading(false);
+
+    if (result) {
+      setErrors({ password: result });
+      return;
+    }
+
+    setResetMessage(
+      "Si el correo está registrado, recibirás un enlace para restablecer tu contraseña.",
+    );
   };
 
   return (
@@ -126,6 +161,25 @@ export function LoginScreen({
               </span>
             )}
           </label>
+
+          <div className="password-reset-link">
+            <button
+              type="button"
+              onClick={requestReset}
+              disabled={resetLoading}
+            >
+              {resetLoading
+                ? "Enviando correo..."
+                : "¿Olvidaste tu contraseña?"}
+            </button>
+          </div>
+
+          {resetMessage && (
+            <p className="login-success" role="status">
+              {resetMessage}
+            </p>
+          )}
+
           <button className="primary-btn login-submit" type="submit">
             Iniciar sesión <Icon name="arrow" size={16} />
           </button>

@@ -18,6 +18,7 @@ import { paymentMethodRepository } from "../../infrastructure/payments/SupabaseP
 import type { Income } from "../../domain/entities/Income";
 import { incomeRepository } from "../../infrastructure/incomes/SupabaseIncomeRepository";
 import { businessSettingsRepository } from "../../infrastructure/settings/SupabaseBusinessSettingsRepository";
+import { assistantRepository } from "../../infrastructure/assistants/SupabaseAssistantRepository";
 
 function mapIncomeToTransaction(
   income: Income,
@@ -64,6 +65,13 @@ export function useMistageApp() {
   // La sesión comienza vacía. Supabase Auth proporcionará el usuario autenticado.
   const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [passwordSetupRequired, setPasswordSetupRequired] = useState(() => {
+    const authParams = `${window.location.hash}&${window.location.search}`;
+
+    return (
+      authParams.includes("type=invite") || authParams.includes("type=recovery")
+    );
+  });
 
   useEffect(() => {
     let mounted = true;
@@ -195,6 +203,41 @@ export function useMistageApp() {
       mounted = false;
     };
   }, [currentUser?.id]);
+
+  useEffect(() => {
+    if (!currentUser || currentUser.role !== "Propietaria") {
+      setUsers([]);
+      return;
+    }
+
+    let mounted = true;
+
+    const loadAssistants = async () => {
+      try {
+        const assistants = await assistantRepository.findAll();
+
+        if (mounted) {
+          setUsers(assistants);
+        }
+      } catch (error) {
+        console.error("Error al cargar las asistentes:", error);
+
+        if (mounted) {
+          notify(
+            error instanceof Error
+              ? error.message
+              : "No fue posible cargar el equipo de asistentes.",
+          );
+        }
+      }
+    };
+
+    void loadAssistants();
+
+    return () => {
+      mounted = false;
+    };
+  }, [currentUser?.id, currentUser?.role]);
 
   useEffect(() => {
     if (!currentUser) {
@@ -481,12 +524,150 @@ export function useMistageApp() {
     }
   };
 
-  const createUser = (_input: Omit<AppUser, "id" | "active">) =>
-    "Las invitaciones estarán disponibles cuando se conecte la autenticación segura.";
-  const updateUser = (_id: string, _input: Omit<AppUser, "id" | "active">) =>
-    "La gestión de cuentas se realizará desde el servicio de autenticación.";
-  const deleteUser = (_id: string) => undefined;
-  const toggleUser = (_id: string) => undefined;
+  const requestPasswordReset = async (
+    email: string,
+  ): Promise<string | null> => {
+    try {
+      await authRepository.requestPasswordReset(email);
+      return null;
+    } catch (error) {
+      return error instanceof Error
+        ? error.message
+        : "No fue posible enviar el correo de recuperación.";
+    }
+  };
+
+  const updatePassword = async (password: string): Promise<string | null> => {
+    try {
+      await authRepository.updatePassword(password);
+
+      // Limpia los parámetros del enlace de autenticación de la URL.
+      window.history.replaceState({}, document.title, window.location.pathname);
+
+      notify("Contraseña actualizada correctamente");
+      return null;
+    } catch (error) {
+      return error instanceof Error
+        ? error.message
+        : "No fue posible actualizar la contraseña.";
+    }
+  };
+
+  const createUser = async (
+    input: Omit<AppUser, "id" | "active">,
+  ): Promise<string | null> => {
+    if (!isOwner()) {
+      return "Solo la propietaria puede invitar asistentes.";
+    }
+
+    try {
+      const assistant = await assistantRepository.invite({
+        name: input.name,
+        email: input.email,
+      });
+
+      setUsers((current) => [...current, assistant]);
+      notify("Invitación enviada correctamente");
+      return null;
+    } catch (error) {
+      return error instanceof Error
+        ? error.message
+        : "No fue posible enviar la invitación.";
+    }
+  };
+
+  const updateUser = async (
+    id: string,
+    input: Omit<AppUser, "id" | "active">,
+  ): Promise<string | null> => {
+    if (!isOwner()) {
+      return "Solo la propietaria puede editar asistentes.";
+    }
+
+    try {
+      const assistant = await assistantRepository.update(id, {
+        name: input.name,
+        email: input.email,
+      });
+
+      setUsers((current) =>
+        current.map((user) => (user.id === id ? assistant : user)),
+      );
+
+      return null;
+    } catch (error) {
+      return error instanceof Error
+        ? error.message
+        : "No fue posible actualizar la asistente.";
+    }
+  };
+
+  const toggleUser = async (id: string): Promise<string | null> => {
+    if (!isOwner()) {
+      return "Solo la propietaria puede cambiar el acceso de las asistentes.";
+    }
+
+    const assistant = users.find((user) => user.id === id);
+
+    if (!assistant || assistant.role !== "Asistente") {
+      return "No se encontró la asistente.";
+    }
+
+    try {
+      const updated = await assistantRepository.setActive(
+        id,
+        !assistant.active,
+      );
+
+      setUsers((current) =>
+        current.map((user) => (user.id === id ? updated : user)),
+      );
+
+      notify(
+        updated.active
+          ? "Acceso de la asistente reactivado"
+          : "Acceso de la asistente desactivado",
+      );
+
+      return null;
+    } catch (error) {
+      return error instanceof Error
+        ? error.message
+        : "No fue posible cambiar el acceso de la asistente.";
+    }
+  };
+
+  // Retirar del equipo significa desactivar la cuenta, no borrar su historial.
+  const deleteUser = async (id: string): Promise<string | null> => {
+    if (!isOwner()) {
+      return "Solo la propietaria puede retirar asistentes.";
+    }
+
+    const assistant = users.find((user) => user.id === id);
+
+    if (!assistant || assistant.role !== "Asistente") {
+      return "No se encontró la asistente.";
+    }
+
+    if (!assistant.active) {
+      return "La asistente ya está desactivada.";
+    }
+
+    try {
+      const updated = await assistantRepository.setActive(id, false);
+
+      setUsers((current) =>
+        current.map((user) => (user.id === id ? updated : user)),
+      );
+
+      notify("Acceso retirado. Su historial se ha conservado.");
+      return null;
+    } catch (error) {
+      return error instanceof Error
+        ? error.message
+        : "No fue posible retirar el acceso de la asistente.";
+    }
+  };
 
   const savePaymentMethod = async (
     original: string | null,
@@ -662,6 +843,9 @@ export function useMistageApp() {
     users,
     currentUser,
     authLoading,
+    passwordSetupRequired,
+    requestPasswordReset,
+    updatePassword,
     businessProfile,
     monthlyGoal,
     editing,

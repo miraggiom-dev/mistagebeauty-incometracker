@@ -12,4 +12,5 @@ export interface AuthRepository {
   signIn(email: string, password: string): Promise<AuthSession>;
   signOut(): Promise<void>;
   requestPasswordReset(email: string): Promise<void>;
+  updatePassword(password: string): Promise<void>;
 }

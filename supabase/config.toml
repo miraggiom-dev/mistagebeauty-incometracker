@@ -1,0 +1,5 @@
+
+project_id = "nlyxhaanyhckezctexui"
+
+[functions.manage-assistants]
+verify_jwt = true

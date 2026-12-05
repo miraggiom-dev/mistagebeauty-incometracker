@@ -29,12 +29,13 @@ export function UserModal({
 }: {
   user?: AppUser | null;
   onClose: () => void;
-  onSave: (user: Omit<AppUser, "id" | "active">) => string | null;
+  onSave: (user: Omit<AppUser, "id" | "active">) => Promise<string | null>;
 }) {
   const [name, setName] = useState(user?.name || "");
   const [email, setEmail] = useState(user?.email || "");
   const role: UserRole = "Asistente";
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
   return (
     <div
       className="modal-backdrop"
@@ -42,24 +43,39 @@ export function UserModal({
     >
       <form
         className="modal user-modal"
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault();
-          const message = onSave({
-            name: name.trim(),
-            email: email.trim().toLowerCase(),
-            role,
-          });
-          if (message) setError(message);
+
+          if (saving) return;
+
+          setSaving(true);
+          setError("");
+
+          try {
+            const message = await onSave({
+              name: name.trim(),
+              email: email.trim().toLowerCase(),
+              role,
+            });
+
+            if (message) {
+              setError(message);
+            }
+          } catch {
+            setError("No fue posible completar la operación.");
+          } finally {
+            setSaving(false);
+          }
         }}
       >
         <div className="modal-header">
           <div>
             <span>GESTIÓN DE EQUIPO</span>
-            <h2>{user ? "Editar usuaria" : "Crear nueva usuaria"}</h2>
+            <h2>{user ? "Editar asistente" : "Invitar asistente"}</h2>
             <p>
               {user
                 ? "Actualiza los datos de la asistente."
-                : "Se enviará una invitación segura cuando la autenticación esté configurada."}
+                : "Se enviará un correo para que la asistente configure su contraseña."}
             </p>
           </div>
           <button type="button" onClick={onClose}>
@@ -102,8 +118,12 @@ export function UserModal({
           <button type="button" className="secondary-btn" onClick={onClose}>
             Cancelar
           </button>
-          <button type="submit" className="primary-btn">
-            {user ? "Guardar cambios" : "Enviar invitación"}
+          <button type="submit" className="primary-btn" disabled={saving}>
+            {saving
+              ? "Procesando..."
+              : user
+                ? "Guardar cambios"
+                : "Enviar invitación"}
           </button>
         </div>
       </form>
@@ -263,13 +283,15 @@ export function Settings({
   selectedMonth: string;
   onSaveProfile: (profile: BusinessProfile) => Promise<void>;
   onSaveGoal: (goal: number) => Promise<void>;
-  onCreateUser: (user: Omit<AppUser, "id" | "active">) => string | null;
+  onCreateUser: (
+    user: Omit<AppUser, "id" | "active">,
+  ) => Promise<string | null>;
   onUpdateUser: (
     id: string,
     user: Omit<AppUser, "id" | "active">,
-  ) => string | null;
-  onDeleteUser: (id: string) => void;
-  onToggleUser: (id: string) => void;
+  ) => Promise<string | null>;
+  onDeleteUser: (id: string) => Promise<string | null>;
+  onToggleUser: (id: string) => Promise<string | null>;
   onSaveMethod: (
     original: string | null,
     name: string,
@@ -563,7 +585,10 @@ export function Settings({
                           user.id === currentUser.id ||
                           user.role !== "Asistente"
                         }
-                        onClick={() => onToggleUser(user.id)}
+                        onClick={async () => {
+                          const message = await onToggleUser(user.id);
+                          if (message) notify(message);
+                        }}
                       >
                         {user.active ? "Activo" : "Inactivo"}
                       </button>
@@ -698,32 +723,34 @@ export function Settings({
             setUserModalOpen(false);
             setEditingUser(null);
           }}
-          onSave={(user) => {
+          onSave={async (user) => {
             const message = editingUser
-              ? onUpdateUser(editingUser.id, user)
-              : onCreateUser(user);
+              ? await onUpdateUser(editingUser.id, user)
+              : await onCreateUser(user);
+
             if (!message) {
               setUserModalOpen(false);
               setEditingUser(null);
-              notify(
-                editingUser
-                  ? "Usuaria actualizada correctamente"
-                  : "Usuaria creada correctamente",
-              );
             }
+
             return message;
           }}
         />
       )}
       {deletingUser && (
         <ConfirmModal
-          title="¿Eliminar esta usuaria?"
-          body={`${deletingUser.name} perderá su acceso y su cuenta se eliminará del equipo del negocio.`}
+          title="¿Retirar el acceso de esta asistente?"
+          body={`${deletingUser.name} perderá el acceso al negocio, pero sus ingresos y su historial se conservarán.`}
           onCancel={() => setDeletingUser(null)}
           onConfirm={() => {
-            onDeleteUser(deletingUser.id);
-            setDeletingUser(null);
-            notify("Usuaria eliminada");
+            void (async () => {
+              const message = await onDeleteUser(deletingUser.id);
+              if (message) {
+                notify(message);
+                return;
+              }
+              setDeletingUser(null);
+            })();
           }}
         />
       )}

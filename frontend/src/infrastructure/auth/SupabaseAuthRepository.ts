@@ -118,6 +118,18 @@ export class SupabaseAuthRepository implements AuthRepository {
       );
     }
   }
+
+  async updatePassword(password: string): Promise<void> {
+    const { error } = await supabase.auth.updateUser({
+      password,
+    });
+
+    if (error) {
+      throw new Error(
+        "No fue posible actualizar tu contraseña. Inténtalo nuevamente.",
+      );
+    }
+  }
 }
 
 export const authRepository = new SupabaseAuthRepository();

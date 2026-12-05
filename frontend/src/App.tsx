@@ -6,6 +6,7 @@ import { IncomePage } from "./features/income/components/IncomePage";
 import { Statistics } from "./features/statistics/components/Statistics";
 import { Reports } from "./features/reports/components/Reports";
 import { LoginScreen } from "./features/auth/LoginScreen";
+import { SetPasswordScreen } from "./features/auth/SetPasswordScreen";
 import { Settings } from "./features/settings/components/Settings";
 import { PaymentMethodsContext, money } from "./features/shared/model";
 import { useMistageApp } from "./app/hooks/useMistageApp";
@@ -26,6 +27,9 @@ export default function App() {
     users,
     currentUser,
     authLoading,
+    passwordSetupRequired,
+    requestPasswordReset,
+    updatePassword,
     businessProfile,
     monthlyGoal,
     editing,
@@ -61,8 +65,18 @@ export default function App() {
     );
   }
 
-  if (!currentUser) return <LoginScreen onLogin={login} />;
+  if (passwordSetupRequired && currentUser) {
+    return <SetPasswordScreen onSave={updatePassword} />;
+  }
 
+  if (!currentUser) {
+    return (
+      <LoginScreen
+        onLogin={login}
+        onRequestPasswordReset={requestPasswordReset}
+      />
+    );
+  }
   const initials = currentUser.name
     .split(" ")
     .map((part) => part[0])
