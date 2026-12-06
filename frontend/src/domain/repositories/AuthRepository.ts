@@ -1,8 +1,6 @@
 import type { AppUser } from "../entities/AppUser";
 
 export interface AuthSession {
-  accessToken: string;
-  expiresAt: number | null;
   user: AppUser;
 }
 

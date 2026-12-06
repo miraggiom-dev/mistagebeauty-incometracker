@@ -61,8 +61,6 @@ async function createAuthSession(session: Session): Promise<AuthSession> {
   }
 
   return {
-    accessToken: session.access_token,
-    expiresAt: session.expires_at ?? null,
     user: profile,
   };
 }
