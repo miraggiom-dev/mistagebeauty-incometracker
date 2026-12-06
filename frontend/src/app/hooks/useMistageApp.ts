@@ -19,6 +19,7 @@ import type { Income } from "../../domain/entities/Income";
 import { incomeRepository } from "../../infrastructure/incomes/SupabaseIncomeRepository";
 import { businessSettingsRepository } from "../../infrastructure/settings/SupabaseBusinessSettingsRepository";
 import { assistantRepository } from "../../infrastructure/assistants/SupabaseAssistantRepository";
+import { supabase } from "../../infrastructure/supabase/client";
 
 function mapIncomeToTransaction(
   income: Income,
@@ -75,8 +76,19 @@ export function useMistageApp() {
 
   useEffect(() => {
     let mounted = true;
+    let authStateChangedDuringRestore = false;
 
-    const restoreSession = async () => {
+    const syncSessionFromAnotherTab = async (signedOut: boolean) => {
+      authStateChangedDuringRestore = true;
+
+      if (signedOut) {
+        if (mounted) {
+          setCurrentUser(null);
+          setAuthLoading(false);
+        }
+        return;
+      }
+
       try {
         const session: AuthSession | null = await authRepository.getSession();
 
@@ -84,9 +96,58 @@ export function useMistageApp() {
           setCurrentUser(session?.user ?? null);
         }
       } catch (error) {
-        console.error("Error al recuperar la sesión:", error);
+        console.error("Error al sincronizar la sesión:", error);
 
         if (mounted) {
+          setCurrentUser(null);
+        }
+      } finally {
+        if (mounted) {
+          setAuthLoading(false);
+        }
+      }
+    };
+
+    const handleStorageChange = (event: StorageEvent) => {
+      if (event.storageArea !== window.localStorage) return;
+
+      // Supabase guarda la sesión con una clave similar a:
+      // sb-<project-ref>-auth-token
+      const isSupabaseAuthKey =
+        event.key === null ||
+        (event.key.startsWith("sb-") && event.key.endsWith("-auth-token"));
+
+      if (!isSupabaseAuthKey) return;
+
+      void syncSessionFromAnotherTab(event.newValue === null);
+    };
+
+    window.addEventListener("storage", handleStorageChange);
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT") {
+        authStateChangedDuringRestore = true;
+
+        if (mounted) {
+          setCurrentUser(null);
+          setAuthLoading(false);
+        }
+      }
+    });
+
+    const restoreSession = async () => {
+      try {
+        const session: AuthSession | null = await authRepository.getSession();
+
+        if (mounted && !authStateChangedDuringRestore) {
+          setCurrentUser(session?.user ?? null);
+        }
+      } catch (error) {
+        console.error("Error al recuperar la sesión:", error);
+
+        if (mounted && !authStateChangedDuringRestore) {
           setCurrentUser(null);
         }
       } finally {
@@ -100,6 +161,8 @@ export function useMistageApp() {
 
     return () => {
       mounted = false;
+      window.removeEventListener("storage", handleStorageChange);
+      subscription.unsubscribe();
     };
   }, []);
   const isOwner = () => currentUser?.role === "Propietaria";
