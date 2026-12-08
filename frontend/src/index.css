@@ -2376,6 +2376,13 @@ main,
   left: 0;
   right: auto;
 }
+@media (max-width: 720px) {
+  .report-controls .month-popover {
+    left: 50%;
+    right: auto;
+    transform: translate(-50%, -50%);
+  }
+}
 .report-scope {
   margin-top: 18px;
   padding: 15px;
